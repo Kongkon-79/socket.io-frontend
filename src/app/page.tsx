@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import socket from "@/lib/socket";
 
 interface Message {
@@ -11,83 +12,105 @@ interface Message {
 }
 
 export default function ChatPage() {
+  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const [username, setUsername] = useState<string | null>(null);
 
-  // Load existing messages from backend
   useEffect(() => {
+    const name = localStorage.getItem("chat_username");
+    if (!name) {
+      router.push("/join");
+      return;
+    }
+    setUsername(name);
+    socket.emit("join", name);
+
+    // Fetch old messages
     const fetchMessages = async () => {
-      try {
-        const res = await fetch("http://localhost:5000/api/messages");
-        if (!res.ok) throw new Error("Failed to fetch");
-        const data = await res.json();
-        setMessages(data);
-      } catch (err) {
-        console.error("Error fetching messages:", err);
-      }
+      const res = await fetch("http://localhost:5000/api/messages");
+      const data = await res.json();
+      setMessages(data);
     };
-
     fetchMessages();
-  }, []);
 
-  // Listen for new real-time messages
-  useEffect(() => {
-    socket.on("connect", () => {
-      console.log("✅ Connected to Socket.IO server");
-    });
-
+    // Listen for real-time updates
     socket.on("message", (msg: Message) => {
-      console.log("📨 Received message:", msg);
       setMessages((prev) => [...prev, msg]);
     });
 
+    socket.on("system", (msg: string) => {
+      setMessages((prev) => [...prev, { text: msg, user: "System" }]);
+    });
+
     return () => {
-      socket.off("connect");
       socket.off("message");
+      socket.off("system");
     };
-  }, []);
+  }, [router]);
 
   const sendMessage = () => {
-    if (input.trim()) {
-      socket.emit("message", { text: input, user: ""  });
+    if (input.trim() && username) {
+      socket.emit("message", { text: input, user: username });
       setInput("");
     }
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-8">
-      <h1 className="text-2xl font-bold mb-4">💬 Real-Time Chat</h1>
+    <div className="flex flex-col items-center justify-between min-h-screen bg-gradient-to-br from-blue-50 to-blue-100 p-6">
+      <div className="w-full max-w-2xl bg-white rounded-xl shadow-lg flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="bg-blue-600 text-white py-3 px-4 flex justify-between items-center">
+          <h1 className="font-semibold text-lg">💬 Real-Time Chat</h1>
+          <span className="text-sm opacity-90">You: {username}</span>
+        </div>
 
-      {/* Message Box */}
-      <div className="w-full max-w-md bg-white border rounded-lg shadow p-4 mb-4 h-72 overflow-y-auto">
-        {messages.length === 0 ? (
-          <p className="text-gray-400 text-center mt-20">No messages yet</p>
-        ) : (
-          messages.map((msg, i) => (
-            <div key={msg._id || i} className="border-b border-gray-100 py-1">
-              <span className="font-semibold text-blue-600">{msg.user} </span>
-              <span>{msg.text}</span>
+        {/* Messages */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {messages.map((msg, i) => (
+            <div
+              key={msg._id || i}
+              className={`flex ${
+                msg.user === username ? "justify-end" : "justify-start"
+              }`}
+            >
+              <div
+                className={`max-w-xs px-4 py-2 rounded-xl shadow-sm ${
+                  msg.user === "System"
+                    ? "bg-gray-100 text-gray-600 text-center mx-auto text-sm italic"
+                    : msg.user === username
+                    ? "bg-blue-600 text-white"
+                    : "bg-gray-200 text-gray-900"
+                }`}
+              >
+                {msg.user !== username && msg.user !== "System" && (
+                  <p className="text-xs font-semibold text-blue-600 mb-1">
+                    {msg.user}
+                  </p>
+                )}
+                <p>{msg.text}</p>
+              </div>
             </div>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
 
-      {/* Input Box */}
-      <div className="flex w-full max-w-md">
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Type a message..."
-          onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-          className="flex-1 border border-gray-300 rounded-l px-3 py-2 outline-none"
-        />
-        <button
-          onClick={sendMessage}
-          className="bg-blue-600 text-white px-4 py-2 rounded-r hover:bg-blue-700"
-        >
-          Send
-        </button>
+        {/* Input */}
+        <div className="flex border-t border-gray-200">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+            placeholder="Type a message..."
+            className="flex-1 px-4 py-3 outline-none text-gray-800"
+          />
+          <button
+            onClick={sendMessage}
+            className="bg-blue-600 text-white px-6 hover:bg-blue-700"
+          >
+            Send
+          </button>
+        </div>
       </div>
     </div>
   );
